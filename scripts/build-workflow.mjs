@@ -65,13 +65,23 @@ const d = {
   description: s(b.description).slice(0, 1000),
   confirmed_at: s(b.confirmed_at),
 }
+// Límite de uso para la demo pública: como mucho LIMITE solicitudes válidas por hora.
+// Los datos estáticos se guardan al terminar cada ejecución; con N8N_CONCURRENCY_PRODUCTION_LIMIT=1 no hay carreras.
+const LIMITE = 30
+const st = $getWorkflowStaticData('global')
+const ahora = Date.now()
+st.envios = (st.envios || []).filter((t) => ahora - t < 3600e3)
 const errors = []
 if (!/^SR-\\d{8}-[A-Z0-9]{8}$/.test(d.request_id)) errors.push('request_id')
 for (const k of ['name', 'contact', 'town', 'service_type', 'description']) if (!d[k]) errors.push(k)
-return [{ json: { ok: errors.length === 0, errors, ...d, received_at: new Date().toISOString() } }]`)
+const limitada = errors.length === 0 && st.envios.length >= LIMITE
+if (errors.length === 0 && !limitada) st.envios.push(ahora)
+return [{ json: { ok: errors.length === 0 && !limitada, limitada, errors, ...d, received_at: new Date().toISOString() } }]`)
 
 ifNode('¿Válida?', [660, 300], '={{ $json.ok }}')
-respond('Responder: inválida', [880, 480], `{ received: false, status: 'invalid', request_id: $('Validar').first().json.request_id || null, errors: $('Validar').first().json.errors }`, 400)
+ifNode('¿Límite alcanzado?', [880, 640], '={{ $json.limitada }}')
+respond('Responder: ocupado', [1100, 760], `{ received: false, status: 'busy', request_id: $('Validar').first().json.request_id, retry_with_same_id: true, retry_after_minutes: 10 }`, 429)
+respond('Responder: inválida', [1100, 640], `{ received: false, status: 'invalid', request_id: $('Validar').first().json.request_id || null, errors: $('Validar').first().json.errors }`, 400)
 
 // ---------- 2. ¿Existe ya?
 node('Buscar en Sheets', 'n8n-nodes-base.googleSheets', 4.5, [880, 200], {
@@ -88,12 +98,20 @@ const v = $('Validar').first().json
 const filas = $('Buscar en Sheets').all().map((i) => i.json).filter((r) => String(r.request_id || '').toUpperCase() === v.request_id)
 const existe = filas.length > 0
 const avisoPrevio = existe ? String(filas[0].aviso || '') : ''
+// El aviso va a un canal público: el contacto sale oculto (la hoja privada guarda el dato completo).
+const ocultar = (c) => {
+  const t = String(c)
+  if (t.includes('@')) { const [u, dom] = t.split('@'); return u.slice(0, 1) + '•••@' + dom }
+  const dig = t.replace(/\\D/g, '')
+  if (dig.length < 6) return '•••'
+  return (t.trim().startsWith('+') ? '+' : '') + dig.slice(0, 2) + ' ••• ••• ' + dig.slice(-2)
+}
 const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const aviso_txt = [
   '<b>Nueva solicitud de servicio</b> (demo, datos ficticios)',
   '<b>ID:</b> ' + esc(v.request_id),
   '<b>Servicio:</b> ' + esc(v.service_type) + ' · ' + esc(v.town),
-  '<b>Cliente:</b> ' + esc(v.name) + ' · ' + esc(v.contact),
+  '<b>Cliente:</b> ' + esc(v.name) + ' · ' + esc(ocultar(v.contact)),
   '<b>Descripción:</b> ' + esc(v.description),
 ].join('\\n')
 return [{ json: { ...v, existe, filas_con_este_id: filas.length, aviso_previo: avisoPrevio, aviso_txt } }]`)
@@ -172,7 +190,8 @@ nodes.filter((n) => n.name.startsWith('Fallo Sheets') || n.name === 'Responder: 
 
 // ---------- conexiones
 link('Webhook', 'Config'); link('Config', 'Validar'); link('Validar', '¿Válida?')
-link('¿Válida?', 'Buscar en Sheets', 0); link('¿Válida?', 'Responder: inválida', 1)
+link('¿Válida?', 'Buscar en Sheets', 0); link('¿Válida?', '¿Límite alcanzado?', 1)
+link('¿Límite alcanzado?', 'Responder: ocupado', 0); link('¿Límite alcanzado?', 'Responder: inválida', 1)
 link('Buscar en Sheets', '¿Error al buscar?'); link('¿Error al buscar?', falloSheets, 0); link('¿Error al buscar?', 'Decidir', 1)
 link('Decidir', '¿Ya existe?')
 link('¿Ya existe?', '¿Aviso ya enviado?', 0); link('¿Ya existe?', 'Crear fila', 1)
@@ -186,7 +205,6 @@ const wf = {
   name: 'Solicitudes de climatización · Agentplace (demo)',
   nodes, connections: conn,
   settings: { executionOrder: 'v1', saveDataErrorExecution: 'all', saveDataSuccessExecution: 'all' },
-  pinData: {}, meta: { templateCredsSetupCompleted: false },
 }
 writeFileSync('workflow/solicitudes-climatizacion.json', JSON.stringify(wf, null, 2) + '\n')
 console.log(`OK · ${nodes.length} nodos`)

@@ -1,0 +1,21 @@
+# Render duerme el servicio gratuito tras 15 min sin tráfico y tarda ~1 min en despertar,
+# más de lo que espera el agente. Esta tarea le da un toque cada 10 min (gratis en repos públicos).
+name: Mantener n8n despierto
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping /healthz
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 https://brisa-n8n-bt8u.onrender.com/healthz) && echo "HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 10
+          done
+          exit 1

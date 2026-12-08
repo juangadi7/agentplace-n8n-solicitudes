@@ -4,7 +4,12 @@
 set -e
 if [ -n "$DATABASE_URL" ]; then
   eval "$(node -e '
-    const u = new URL(process.env.DATABASE_URL);
+    let u;
+    try { u = new URL(process.env.DATABASE_URL.trim()); } catch (e) { u = null; }
+    if (!u || !/^postgres(ql)?:$/.test(u.protocol)) {
+      console.error("DATABASE_URL no es una cadena postgresql://… válida (no se muestra su valor).");
+      console.log("exit 1"); process.exit(0);
+    }
     const q = s => "\x27" + String(s).replace(/\x27/g, "\x27\\\x27\x27") + "\x27";
     const v = {
       DB_TYPE: "postgresdb",

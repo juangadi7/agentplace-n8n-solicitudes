@@ -2,7 +2,7 @@
   "name": "Solicitudes de climatización · Agentplace (demo)",
   "nodes": [
     {
-      "id": "a96775a5-1de4-4f75-91b8-6818812548c1",
+      "id": "db21f5ef-137d-4632-a19d-a9a3ae6a3aa2",
       "name": "Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -17,7 +17,7 @@
         "responseMode": "responseNode",
         "options": {}
       },
-      "webhookId": "7695f408-2335-4b17-841a-bdcdfcdec9bd",
+      "webhookId": "fce37b80-b021-424d-bf6e-96ae4f509bef",
       "credentials": {
         "httpHeaderAuth": {
           "id": "REEMPLAZAR",
@@ -26,7 +26,7 @@
       }
     },
     {
-      "id": "263e8471-c6d2-489e-bbf3-fecd96419ce2",
+      "id": "7c89852d-f17b-423f-8046-803e5ff268dc",
       "name": "Config",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -39,7 +39,7 @@
       }
     },
     {
-      "id": "ac1856ba-a6e5-4113-979c-af6caa9e7780",
+      "id": "166ec0c8-bf4e-450b-8889-73770e4980c6",
       "name": "Validar",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -48,11 +48,11 @@
         300
       ],
       "parameters": {
-        "jsCode": "// Normaliza y valida la solicitud que envía el agente.\nconst b = $('Webhook').first().json.body || {}\nconst s = (v) => (typeof v === 'string' ? v.trim() : '')\nconst sinTilde = (t) => t.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()\n// Acepta los valores en español y los enum en inglés que envía la herramienta de Agentplace\nconst SERVICIOS = { instalacion: 'instalación', reparacion: 'reparación', mantenimiento: 'mantenimiento', otro: 'otro', installation: 'instalación', repair: 'reparación', maintenance: 'mantenimiento', other: 'otro' }\nconst d = {\n  request_id: s(b.request_id).toUpperCase(),\n  name: s(b.name).slice(0, 120),\n  contact: s(b.contact).slice(0, 120),\n  town: s(b.town).slice(0, 120),\n  service_type: SERVICIOS[sinTilde(s(b.service_type))] || '',\n  description: s(b.description).slice(0, 1000),\n  confirmed_at: s(b.confirmed_at),\n}\nconst errors = []\nif (!/^SR-\\d{8}-[A-Z0-9]{8}$/.test(d.request_id)) errors.push('request_id')\nfor (const k of ['name', 'contact', 'town', 'service_type', 'description']) if (!d[k]) errors.push(k)\nreturn [{ json: { ok: errors.length === 0, errors, ...d, received_at: new Date().toISOString() } }]"
+        "jsCode": "// Normaliza y valida la solicitud que envía el agente.\nconst b = $('Webhook').first().json.body || {}\nconst s = (v) => (typeof v === 'string' ? v.trim() : '')\nconst sinTilde = (t) => t.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()\n// Acepta los valores en español y los enum en inglés que envía la herramienta de Agentplace\nconst SERVICIOS = { instalacion: 'instalación', reparacion: 'reparación', mantenimiento: 'mantenimiento', otro: 'otro', installation: 'instalación', repair: 'reparación', maintenance: 'mantenimiento', other: 'otro' }\nconst d = {\n  request_id: s(b.request_id).toUpperCase(),\n  name: s(b.name).slice(0, 120),\n  contact: s(b.contact).slice(0, 120),\n  town: s(b.town).slice(0, 120),\n  service_type: SERVICIOS[sinTilde(s(b.service_type))] || '',\n  description: s(b.description).slice(0, 1000),\n  confirmed_at: s(b.confirmed_at),\n}\n// Límite de uso para la demo pública: como mucho LIMITE solicitudes válidas por hora.\n// Los datos estáticos se guardan al terminar cada ejecución; con N8N_CONCURRENCY_PRODUCTION_LIMIT=1 no hay carreras.\nconst LIMITE = 30\nconst st = $getWorkflowStaticData('global')\nconst ahora = Date.now()\nst.envios = (st.envios || []).filter((t) => ahora - t < 3600e3)\nconst errors = []\nif (!/^SR-\\d{8}-[A-Z0-9]{8}$/.test(d.request_id)) errors.push('request_id')\nfor (const k of ['name', 'contact', 'town', 'service_type', 'description']) if (!d[k]) errors.push(k)\nconst limitada = errors.length === 0 && st.envios.length >= LIMITE\nif (errors.length === 0 && !limitada) st.envios.push(ahora)\nreturn [{ json: { ok: errors.length === 0 && !limitada, limitada, errors, ...d, received_at: new Date().toISOString() } }]"
       }
     },
     {
-      "id": "0f1f5fe5-dff6-44d9-9a15-dc36aa36a5b3",
+      "id": "dd6a7ced-14c8-4816-8d18-553c22037004",
       "name": "¿Válida?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -70,7 +70,7 @@
           },
           "conditions": [
             {
-              "id": "7ee4d573-3a59-4841-bef7-1405b822c4d4",
+              "id": "7fe0b7d8-cb61-4a7d-92f8-e2e198a6b117",
               "leftValue": "={{ $json.ok }}",
               "rightValue": "",
               "operator": {
@@ -86,13 +86,64 @@
       }
     },
     {
-      "id": "2fe80423-b816-4db3-a51c-1de732103f34",
+      "id": "43d5baf5-44e5-4350-87d2-c91c834798f1",
+      "name": "¿Límite alcanzado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        640
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5af9a19e-0012-43fa-ad29-e125103bd571",
+              "leftValue": "={{ $json.limitada }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e6110a02-4e03-4820-aac5-16aec94610e0",
+      "name": "Responder: ocupado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        760
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ received: false, status: 'busy', request_id: $('Validar').first().json.request_id, retry_with_same_id: true, retry_after_minutes: 10 }) }}",
+        "options": {
+          "responseCode": 429
+        }
+      }
+    },
+    {
+      "id": "959b7ab0-faaa-4838-ab62-fe3f8c255833",
       "name": "Responder: inválida",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        880,
-        480
+        1100,
+        640
       ],
       "parameters": {
         "respondWith": "json",
@@ -103,7 +154,7 @@
       }
     },
     {
-      "id": "c3351667-3fe3-495d-bd49-a2c6fcb9cb29",
+      "id": "2c7b1d88-56b6-483b-8a8b-9b602ce2315a",
       "name": "Buscar en Sheets",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
@@ -144,7 +195,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "58bb08ff-2768-4c0c-bf76-fbb229c63fcd",
+      "id": "0f078dea-eb01-4fd1-afde-b48e0f3d308b",
       "name": "¿Error al buscar?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -162,7 +213,7 @@
           },
           "conditions": [
             {
-              "id": "429f2836-cce0-4814-872e-f45ea30c032b",
+              "id": "fef554a8-3ba3-4859-8b5b-21242c08c44f",
               "leftValue": "={{ !!$json.error }}",
               "rightValue": "",
               "operator": {
@@ -178,7 +229,7 @@
       }
     },
     {
-      "id": "487c0563-d9f0-422f-8cdc-f0e649203a19",
+      "id": "4ce732d9-8893-4436-b929-df944d51bf25",
       "name": "Decidir",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -187,11 +238,11 @@
         100
       ],
       "parameters": {
-        "jsCode": "// Decide qué falta: crear la fila, solo avisar, o nada (repetición completa).\nconst v = $('Validar').first().json\nconst filas = $('Buscar en Sheets').all().map((i) => i.json).filter((r) => String(r.request_id || '').toUpperCase() === v.request_id)\nconst existe = filas.length > 0\nconst avisoPrevio = existe ? String(filas[0].aviso || '') : ''\nconst esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')\nconst aviso_txt = [\n  '<b>Nueva solicitud de servicio</b> (demo, datos ficticios)',\n  '<b>ID:</b> ' + esc(v.request_id),\n  '<b>Servicio:</b> ' + esc(v.service_type) + ' · ' + esc(v.town),\n  '<b>Cliente:</b> ' + esc(v.name) + ' · ' + esc(v.contact),\n  '<b>Descripción:</b> ' + esc(v.description),\n].join('\\n')\nreturn [{ json: { ...v, existe, filas_con_este_id: filas.length, aviso_previo: avisoPrevio, aviso_txt } }]"
+        "jsCode": "// Decide qué falta: crear la fila, solo avisar, o nada (repetición completa).\nconst v = $('Validar').first().json\nconst filas = $('Buscar en Sheets').all().map((i) => i.json).filter((r) => String(r.request_id || '').toUpperCase() === v.request_id)\nconst existe = filas.length > 0\nconst avisoPrevio = existe ? String(filas[0].aviso || '') : ''\n// El aviso va a un canal público: el contacto sale oculto (la hoja privada guarda el dato completo).\nconst ocultar = (c) => {\n  const t = String(c)\n  if (t.includes('@')) { const [u, dom] = t.split('@'); return u.slice(0, 1) + '•••@' + dom }\n  const dig = t.replace(/\\D/g, '')\n  if (dig.length < 6) return '•••'\n  return (t.trim().startsWith('+') ? '+' : '') + dig.slice(0, 2) + ' ••• ••• ' + dig.slice(-2)\n}\nconst esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')\nconst aviso_txt = [\n  '<b>Nueva solicitud de servicio</b> (demo, datos ficticios)',\n  '<b>ID:</b> ' + esc(v.request_id),\n  '<b>Servicio:</b> ' + esc(v.service_type) + ' · ' + esc(v.town),\n  '<b>Cliente:</b> ' + esc(v.name) + ' · ' + esc(ocultar(v.contact)),\n  '<b>Descripción:</b> ' + esc(v.description),\n].join('\\n')\nreturn [{ json: { ...v, existe, filas_con_este_id: filas.length, aviso_previo: avisoPrevio, aviso_txt } }]"
       }
     },
     {
-      "id": "c99fe3e2-d5a4-4b85-8393-1915f0d332d6",
+      "id": "6f6031af-6edb-49d6-be01-e29538a7ee25",
       "name": "¿Ya existe?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -209,7 +260,7 @@
           },
           "conditions": [
             {
-              "id": "f4ab73e2-85cb-4082-a6a0-9c9873224667",
+              "id": "146faf3b-ba57-4284-8fbf-23ec1aa53551",
               "leftValue": "={{ $json.existe }}",
               "rightValue": "",
               "operator": {
@@ -225,7 +276,7 @@
       }
     },
     {
-      "id": "0cae9cf8-f79e-4863-894f-cb54e9744397",
+      "id": "e5b55702-279c-4106-a12b-045573b77a22",
       "name": "¿Aviso ya enviado?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -243,7 +294,7 @@
           },
           "conditions": [
             {
-              "id": "fca8ea9a-121c-41ec-9819-9bce2be3687d",
+              "id": "d810d2e0-aca6-4a3a-8f95-58f4aa7c0cb2",
               "leftValue": "={{ $json.aviso_previo === 'enviado' }}",
               "rightValue": "",
               "operator": {
@@ -259,7 +310,7 @@
       }
     },
     {
-      "id": "ebae8c15-120d-446d-be35-12088c62ed65",
+      "id": "c04f8a64-ce67-4b81-b85b-c00bca1c5617",
       "name": "Responder: repetida",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
@@ -276,7 +327,7 @@
       }
     },
     {
-      "id": "a6ad20e7-722c-442b-b7d4-8ee515e11907",
+      "id": "83f00abb-9e15-44db-9671-aebaedef624d",
       "name": "Crear fila",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
@@ -428,7 +479,7 @@
       "onError": "continueErrorOutput"
     },
     {
-      "id": "658e6f08-405e-4786-b776-a85f0b6c9a3e",
+      "id": "2e66da75-f6f6-47ff-9287-b3d32fa76a85",
       "name": "Avisar por Telegram",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -453,7 +504,7 @@
       "onError": "continueErrorOutput"
     },
     {
-      "id": "e37e4013-43d7-4db0-8859-3942dbcc0efc",
+      "id": "3b6a8077-4840-42de-a12b-aca4ae682100",
       "name": "Marcar aviso enviado",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
@@ -600,7 +651,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "b40cb246-87fb-48ea-a2ff-080a46be1e7f",
+      "id": "39061fa3-3247-4ee0-92ae-1a98f4a5f5d6",
       "name": "Responder: registrada",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
@@ -617,7 +668,7 @@
       }
     },
     {
-      "id": "0937c1b7-7a5d-42a3-9f3a-c68f722db736",
+      "id": "dc792cff-c091-48d4-9528-cbb77e83256e",
       "name": "Marcar aviso fallido",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
@@ -763,7 +814,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "10054632-f568-495c-a78c-fb2b7fb488d2",
+      "id": "ad2bee4e-b5cc-4c5d-b9eb-bbd1118aae5f",
       "name": "Fallo Sheets · preparar",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -776,7 +827,7 @@
       }
     },
     {
-      "id": "04202b71-a67e-4f53-9ee1-7f3fc93e8eec",
+      "id": "1ff33f64-0e73-4d72-9ce9-22c68cafcacb",
       "name": "Fallo Sheets · asegurar tabla",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
@@ -819,7 +870,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "dad01ff1-9fd7-4f8b-a785-a3d214cdbc61",
+      "id": "51774589-741a-4d61-bcf0-48ba7f027f9d",
       "name": "Fallo Sheets · fila",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -832,7 +883,7 @@
       }
     },
     {
-      "id": "d03aeac8-a6bc-4a4f-a1bb-fa7103c67d07",
+      "id": "a5450bad-f863-4153-ad5b-d14d31697539",
       "name": "Fallo Sheets · guardar",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
@@ -859,7 +910,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "f82212f2-1ea8-40ed-ac00-f6b06b79740e",
+      "id": "98fa80a5-1391-41e0-b035-b2010669b4c4",
       "name": "Responder: fallo sheets",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
@@ -876,7 +927,7 @@
       }
     },
     {
-      "id": "5b2ee8a1-a99a-4e92-a43a-1cf759f28527",
+      "id": "689ba18d-ff47-4d7f-8a5b-c3444840d4a1",
       "name": "Fallo Telegram · preparar",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -889,7 +940,7 @@
       }
     },
     {
-      "id": "09f211d0-a965-442d-baa6-dec7dbc49586",
+      "id": "0f981dd9-0b6c-490b-a54a-a8f73fba94a5",
       "name": "Fallo Telegram · asegurar tabla",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
@@ -932,7 +983,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "1126da62-45c3-4abe-b4e7-942661c10b50",
+      "id": "05634db6-6486-4711-b769-5a958725e5e8",
       "name": "Fallo Telegram · fila",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -945,7 +996,7 @@
       }
     },
     {
-      "id": "d06ec29f-cee0-4b80-a545-46e4871c5b53",
+      "id": "ccc78378-a21b-4a08-8040-398f05f259ed",
       "name": "Fallo Telegram · guardar",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
@@ -972,7 +1023,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "2067ce6a-c21e-47dd-9af0-18e55e85cd61",
+      "id": "5bb07d39-558e-4d7d-8f40-1081ee776abe",
       "name": "Responder: fallo telegram",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
@@ -1116,6 +1167,24 @@
         [
           {
             "node": "Buscar en Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "¿Límite alcanzado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Límite alcanzado?": {
+      "main": [
+        [
+          {
+            "node": "Responder: ocupado",
             "type": "main",
             "index": 0
           }
@@ -1268,9 +1337,5 @@
     "executionOrder": "v1",
     "saveDataErrorExecution": "all",
     "saveDataSuccessExecution": "all"
-  },
-  "pinData": {},
-  "meta": {
-    "templateCredsSetupCompleted": false
   }
 }
