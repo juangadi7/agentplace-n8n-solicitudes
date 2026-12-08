@@ -1,0 +1,8 @@
+tunel.log
+*.log
+test/resultados.jsonl
+test/ultima-solicitud.json
+node_modules/
+*.key
+*-sa-*.json
+.secretos/

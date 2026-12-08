@@ -1,0 +1,1276 @@
+{
+  "name": "Solicitudes de climatización · Agentplace (demo)",
+  "nodes": [
+    {
+      "id": "a96775a5-1de4-4f75-91b8-6818812548c1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "climatizacion/solicitud",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "7695f408-2335-4b17-841a-bdcdfcdec9bd",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REEMPLAZAR",
+          "name": "Agentplace · X-Webhook-Secret"
+        }
+      }
+    },
+    {
+      "id": "263e8471-c6d2-489e-bbf3-fecd96419ce2",
+      "name": "Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Rellena estos dos valores después de importar (no son secretos).\nreturn [{ json: {\n  sheet_id: 'PEGA_AQUI_EL_ID_DE_LA_HOJA',\n  chat_id: 'PEGA_AQUI_TU_CHAT_ID',\n} }]"
+      }
+    },
+    {
+      "id": "ac1856ba-a6e5-4113-979c-af6caa9e7780",
+      "name": "Validar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Normaliza y valida la solicitud que envía el agente.\nconst b = $('Webhook').first().json.body || {}\nconst s = (v) => (typeof v === 'string' ? v.trim() : '')\nconst sinTilde = (t) => t.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()\n// Acepta los valores en español y los enum en inglés que envía la herramienta de Agentplace\nconst SERVICIOS = { instalacion: 'instalación', reparacion: 'reparación', mantenimiento: 'mantenimiento', otro: 'otro', installation: 'instalación', repair: 'reparación', maintenance: 'mantenimiento', other: 'otro' }\nconst d = {\n  request_id: s(b.request_id).toUpperCase(),\n  name: s(b.name).slice(0, 120),\n  contact: s(b.contact).slice(0, 120),\n  town: s(b.town).slice(0, 120),\n  service_type: SERVICIOS[sinTilde(s(b.service_type))] || '',\n  description: s(b.description).slice(0, 1000),\n  confirmed_at: s(b.confirmed_at),\n}\nconst errors = []\nif (!/^SR-\\d{8}-[A-Z0-9]{8}$/.test(d.request_id)) errors.push('request_id')\nfor (const k of ['name', 'contact', 'town', 'service_type', 'description']) if (!d[k]) errors.push(k)\nreturn [{ json: { ok: errors.length === 0, errors, ...d, received_at: new Date().toISOString() } }]"
+      }
+    },
+    {
+      "id": "0f1f5fe5-dff6-44d9-9a15-dc36aa36a5b3",
+      "name": "¿Válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7ee4d573-3a59-4841-bef7-1405b822c4d4",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2fe80423-b816-4db3-a51c-1de732103f34",
+      "name": "Responder: inválida",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        480
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ received: false, status: 'invalid', request_id: $('Validar').first().json.request_id || null, errors: $('Validar').first().json.errors }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "c3351667-3fe3-495d-bd49-a2c6fcb9cb29",
+      "name": "Buscar en Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Solicitudes"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "request_id",
+              "lookupValue": "={{ $('Validar').first().json.request_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "REEMPLAZAR",
+          "name": "Google · cuenta de servicio demo"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "58bb08ff-2768-4c0c-bf76-fbb229c63fcd",
+      "name": "¿Error al buscar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "429f2836-cce0-4814-872e-f45ea30c032b",
+              "leftValue": "={{ !!$json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "487c0563-d9f0-422f-8cdc-f0e649203a19",
+      "name": "Decidir",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Decide qué falta: crear la fila, solo avisar, o nada (repetición completa).\nconst v = $('Validar').first().json\nconst filas = $('Buscar en Sheets').all().map((i) => i.json).filter((r) => String(r.request_id || '').toUpperCase() === v.request_id)\nconst existe = filas.length > 0\nconst avisoPrevio = existe ? String(filas[0].aviso || '') : ''\nconst esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')\nconst aviso_txt = [\n  '<b>Nueva solicitud de servicio</b> (demo, datos ficticios)',\n  '<b>ID:</b> ' + esc(v.request_id),\n  '<b>Servicio:</b> ' + esc(v.service_type) + ' · ' + esc(v.town),\n  '<b>Cliente:</b> ' + esc(v.name) + ' · ' + esc(v.contact),\n  '<b>Descripción:</b> ' + esc(v.description),\n].join('\\n')\nreturn [{ json: { ...v, existe, filas_con_este_id: filas.length, aviso_previo: avisoPrevio, aviso_txt } }]"
+      }
+    },
+    {
+      "id": "c99fe3e2-d5a4-4b85-8393-1915f0d332d6",
+      "name": "¿Ya existe?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f4ab73e2-85cb-4082-a6a0-9c9873224667",
+              "leftValue": "={{ $json.existe }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0cae9cf8-f79e-4863-894f-cb54e9744397",
+      "name": "¿Aviso ya enviado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fca8ea9a-121c-41ec-9819-9bce2be3687d",
+              "leftValue": "={{ $json.aviso_previo === 'enviado' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ebae8c15-120d-446d-be35-12088c62ed65",
+      "name": "Responder: repetida",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        -100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ received: true, status: 'registered', request_id: $('Decidir').first().json.request_id, duplicate: true, notified: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "a6ad20e7-722c-442b-b7d4-8ee515e11907",
+      "name": "Crear fila",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1540,
+        200
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Solicitudes"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "request_id": "={{ $('Decidir').first().json.request_id }}",
+            "recibida": "={{ $('Decidir').first().json.received_at }}",
+            "nombre": "={{ $('Decidir').first().json.name }}",
+            "contacto": "={{ $('Decidir').first().json.contact }}",
+            "localidad": "={{ $('Decidir').first().json.town }}",
+            "servicio": "={{ $('Decidir').first().json.service_type }}",
+            "descripcion": "={{ $('Decidir').first().json.description }}",
+            "confirmada": "={{ $('Decidir').first().json.confirmed_at }}",
+            "aviso": "pendiente",
+            "aviso_enviado": "",
+            "ultimo_error": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "request_id",
+              "displayName": "request_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "recibida",
+              "displayName": "recibida",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "nombre",
+              "displayName": "nombre",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "contacto",
+              "displayName": "contacto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "localidad",
+              "displayName": "localidad",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "servicio",
+              "displayName": "servicio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "descripcion",
+              "displayName": "descripcion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "confirmada",
+              "displayName": "confirmada",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "aviso",
+              "displayName": "aviso",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "aviso_enviado",
+              "displayName": "aviso_enviado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ultimo_error",
+              "displayName": "ultimo_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "REEMPLAZAR",
+          "name": "Google · cuenta de servicio demo"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "658e6f08-405e-4786-b776-a85f0b6c9a3e",
+      "name": "Avisar por Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1980,
+        100
+      ],
+      "parameters": {
+        "chatId": "={{ $('Config').first().json.chat_id }}",
+        "text": "={{ $('Decidir').first().json.aviso_txt }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "REEMPLAZAR",
+          "name": "Telegram · avisos demo"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "e37e4013-43d7-4db0-8859-3942dbcc0efc",
+      "name": "Marcar aviso enviado",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Solicitudes"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "request_id": "={{ $('Decidir').first().json.request_id }}",
+            "aviso": "enviado",
+            "aviso_enviado": "={{ $now.toUTC().toISO() }}",
+            "ultimo_error": ""
+          },
+          "matchingColumns": [
+            "request_id"
+          ],
+          "schema": [
+            {
+              "id": "request_id",
+              "displayName": "request_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "recibida",
+              "displayName": "recibida",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "nombre",
+              "displayName": "nombre",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "contacto",
+              "displayName": "contacto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "localidad",
+              "displayName": "localidad",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "servicio",
+              "displayName": "servicio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "descripcion",
+              "displayName": "descripcion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "confirmada",
+              "displayName": "confirmada",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "aviso",
+              "displayName": "aviso",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "aviso_enviado",
+              "displayName": "aviso_enviado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ultimo_error",
+              "displayName": "ultimo_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "REEMPLAZAR",
+          "name": "Google · cuenta de servicio demo"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "b40cb246-87fb-48ea-a2ff-080a46be1e7f",
+      "name": "Responder: registrada",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2420,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ received: true, status: 'registered', request_id: $('Decidir').first().json.request_id, duplicate: $('Decidir').first().json.existe, notified: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "0937c1b7-7a5d-42a3-9f3a-c68f722db736",
+      "name": "Marcar aviso fallido",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2200,
+        220
+      ],
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.sheet_id }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Solicitudes"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "request_id": "={{ $('Decidir').first().json.request_id }}",
+            "aviso": "fallido",
+            "ultimo_error": "={{ 'telegram: ' + ($('Avisar por Telegram').first().json.error?.message || $('Avisar por Telegram').first().json.error || 'error') }}"
+          },
+          "matchingColumns": [
+            "request_id"
+          ],
+          "schema": [
+            {
+              "id": "request_id",
+              "displayName": "request_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "recibida",
+              "displayName": "recibida",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "nombre",
+              "displayName": "nombre",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "contacto",
+              "displayName": "contacto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "localidad",
+              "displayName": "localidad",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "servicio",
+              "displayName": "servicio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "descripcion",
+              "displayName": "descripcion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "confirmada",
+              "displayName": "confirmada",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "aviso",
+              "displayName": "aviso",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "aviso_enviado",
+              "displayName": "aviso_enviado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ultimo_error",
+              "displayName": "ultimo_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "REEMPLAZAR",
+          "name": "Google · cuenta de servicio demo"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "10054632-f568-495c-a78c-fb2b7fb488d2",
+      "name": "Fallo Sheets · preparar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        520
+      ],
+      "parameters": {
+        "jsCode": "// Prepara la fila del registro de fallos.\nlet e = $input.first().json\nconst v = $('Validar').first().json\nconst paso = $prevNode.name === 'Crear fila' ? 'google_sheets_guardar' : 'google_sheets_buscar' // $prevNode = nodo que envió el error\nreturn [{ json: {\n  request_id: v.request_id, paso, fecha: new Date().toISOString(),\n  error: String(e.error?.message || e.error || e.message || 'error desconocido').slice(0, 500),\n  payload: JSON.stringify({ request_id: v.request_id, name: v.name, contact: v.contact, town: v.town, service_type: v.service_type, description: v.description, confirmed_at: v.confirmed_at }),\n} }]"
+      }
+    },
+    {
+      "id": "04202b71-a67e-4f53-9ee1-7f3fc93e8eec",
+      "name": "Fallo Sheets · asegurar tabla",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        520
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "fallos_solicitudes",
+        "columns": {
+          "column": [
+            {
+              "name": "request_id",
+              "type": "string"
+            },
+            {
+              "name": "paso",
+              "type": "string"
+            },
+            {
+              "name": "fecha",
+              "type": "string"
+            },
+            {
+              "name": "error",
+              "type": "string"
+            },
+            {
+              "name": "payload",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "dad01ff1-9fd7-4f8b-a785-a3d214cdbc61",
+      "name": "Fallo Sheets · fila",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        520
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: $('Fallo Sheets · preparar').first().json }]"
+      }
+    },
+    {
+      "id": "d03aeac8-a6bc-4a4f-a1bb-fa7103c67d07",
+      "name": "Fallo Sheets · guardar",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        520
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "fallos_solicitudes"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "f82212f2-1ea8-40ed-ac00-f6b06b79740e",
+      "name": "Responder: fallo sheets",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        520
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ received: false, status: 'not_registered', request_id: $('Validar').first().json.request_id, retry_with_same_id: true }) }}",
+        "options": {
+          "responseCode": 503
+        }
+      }
+    },
+    {
+      "id": "5b2ee8a1-a99a-4e92-a43a-1cf759f28527",
+      "name": "Fallo Telegram · preparar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        220
+      ],
+      "parameters": {
+        "jsCode": "// Prepara la fila del registro de fallos.\nlet e = $input.first().json\nconst v = $('Validar').first().json\nconst paso = 'telegram'\ne = $('Avisar por Telegram').first().json\nreturn [{ json: {\n  request_id: v.request_id, paso, fecha: new Date().toISOString(),\n  error: String(e.error?.message || e.error || e.message || 'error desconocido').slice(0, 500),\n  payload: JSON.stringify({ request_id: v.request_id, name: v.name, contact: v.contact, town: v.town, service_type: v.service_type, description: v.description, confirmed_at: v.confirmed_at }),\n} }]"
+      }
+    },
+    {
+      "id": "09f211d0-a965-442d-baa6-dec7dbc49586",
+      "name": "Fallo Telegram · asegurar tabla",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2640,
+        220
+      ],
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "fallos_solicitudes",
+        "columns": {
+          "column": [
+            {
+              "name": "request_id",
+              "type": "string"
+            },
+            {
+              "name": "paso",
+              "type": "string"
+            },
+            {
+              "name": "fecha",
+              "type": "string"
+            },
+            {
+              "name": "error",
+              "type": "string"
+            },
+            {
+              "name": "payload",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "1126da62-45c3-4abe-b4e7-942661c10b50",
+      "name": "Fallo Telegram · fila",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        220
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: $('Fallo Telegram · preparar').first().json }]"
+      }
+    },
+    {
+      "id": "d06ec29f-cee0-4b80-a545-46e4871c5b53",
+      "name": "Fallo Telegram · guardar",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3080,
+        220
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "fallos_solicitudes"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "2067ce6a-c21e-47dd-9af0-18e55e85cd61",
+      "name": "Responder: fallo telegram",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3300,
+        220
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ received: true, status: 'registered', request_id: $('Validar').first().json.request_id, duplicate: $('Decidir').first().json.existe, notified: false, retry_with_same_id: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Fallo Sheets · preparar": {
+      "main": [
+        [
+          {
+            "node": "Fallo Sheets · asegurar tabla",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallo Sheets · asegurar tabla": {
+      "main": [
+        [
+          {
+            "node": "Fallo Sheets · fila",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallo Sheets · fila": {
+      "main": [
+        [
+          {
+            "node": "Fallo Sheets · guardar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallo Sheets · guardar": {
+      "main": [
+        [
+          {
+            "node": "Responder: fallo sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallo Telegram · preparar": {
+      "main": [
+        [
+          {
+            "node": "Fallo Telegram · asegurar tabla",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallo Telegram · asegurar tabla": {
+      "main": [
+        [
+          {
+            "node": "Fallo Telegram · fila",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallo Telegram · fila": {
+      "main": [
+        [
+          {
+            "node": "Fallo Telegram · guardar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallo Telegram · guardar": {
+      "main": [
+        [
+          {
+            "node": "Responder: fallo telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Validar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar": {
+      "main": [
+        [
+          {
+            "node": "¿Válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Válida?": {
+      "main": [
+        [
+          {
+            "node": "Buscar en Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder: inválida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar en Sheets": {
+      "main": [
+        [
+          {
+            "node": "¿Error al buscar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Error al buscar?": {
+      "main": [
+        [
+          {
+            "node": "Fallo Sheets · preparar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Decidir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decidir": {
+      "main": [
+        [
+          {
+            "node": "¿Ya existe?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Ya existe?": {
+      "main": [
+        [
+          {
+            "node": "¿Aviso ya enviado?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Crear fila",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Aviso ya enviado?": {
+      "main": [
+        [
+          {
+            "node": "Responder: repetida",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar por Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear fila": {
+      "main": [
+        [
+          {
+            "node": "Avisar por Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallo Sheets · preparar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar por Telegram": {
+      "main": [
+        [
+          {
+            "node": "Marcar aviso enviado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Marcar aviso fallido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar aviso enviado": {
+      "main": [
+        [
+          {
+            "node": "Responder: registrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar aviso fallido": {
+      "main": [
+        [
+          {
+            "node": "Fallo Telegram · preparar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
