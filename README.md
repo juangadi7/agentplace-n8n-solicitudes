@@ -2,12 +2,40 @@
 
 **Un agente de IA recoge solicitudes de servicio y n8n las registra en Google Sheets y avisa por Telegram, sin duplicados aunque el cliente reintente, falle Google, falle Telegram o lleguen dos envíos a la vez.**
 
-▶ **Demo interactiva con las ejecuciones reales:** https://juangadi7.github.io/solicitudes/
+### ▶ [Pruébalo en vivo](https://juangadi7.github.io/solicitudes/#vivo) · [Try it live (EN)](https://juangadi7.github.io/solicitudes/?lang=en#vivo)
+
+Habla con el agente como si fueras un cliente y mira, al momento, cada nodo de n8n con su tiempo real, la fila que se escribe en Google Sheets y el aviso que llega al grupo público de Telegram [@brisaclima_demo](https://t.me/brisaclima_demo). Funciona 24/7 en servicios gratuitos, sin tarjeta y sin depender de ningún ordenador.
+
 📄 **Informe de pruebas (en inglés):** [docs/test-report.pdf](docs/test-report.pdf)
 
-![Demo: escenario «Dos a la vez, sin cola» con dos filas duplicadas](docs/img/demo.jpg)
+![Demo en vivo: el chat del agente junto a la consola de n8n](docs/img/vivo.jpg)
 
-> **English summary.** An Agentplace agent (GPT-6 Luna) collects service requests for a fictional air-conditioning company and, after the visitor confirms, a server-side tool POSTs them to an n8n webhook with a stable `request_id`. n8n looks the ID up in Google Sheets, creates the row only if it doesn't exist, sends a Telegram notification only if one hasn't been sent, and returns a JSON status. The agent says "registered" only when n8n confirms it. Tested end to end against the live services with 9 scenarios, including breaking Sheets and Telegram on purpose and two simultaneous submissions of the same ID. Full results and limitations: [docs/test-report.md](docs/test-report.md).
+## Arquitectura en la nube
+
+```
+Visitante ──► Agentplace (agente GPT-6 Luna)
+                 │ herramienta de servidor: POST + X-Webhook-Secret + request_id
+                 ▼
+          n8n en Render (Docker, plan gratuito, Frankfurt)
+           │ estado de n8n ──► Postgres en Supabase (TLS verificado con su CA)
+           ├──► Google Sheets (cuenta de servicio)   fila por request_id
+           ├──► Telegram (bot → grupo público)       aviso con el contacto oculto
+           └──► GET /webhook/demo/estado ──► página del portfolio (consola en vivo, CORS)
+
+GitHub Actions ── cada 10 min ──► /healthz   (Render duerme tras 15 min sin tráfico)
+```
+
+| Pieza | Dónde | Por qué |
+|---|---|---|
+| Despliegue | [`render.yaml`](render.yaml) + [`deploy/render/`](deploy/render) | Infraestructura como código. La clave de cifrado de n8n la genera Render; la contraseña de la base de datos va aparte en `DB_PASSWORD`. |
+| Base de datos de n8n | Supabase (Postgres) | Gratis y sin límite de horas de cómputo. Conexión por el *session pooler* (IPv4) verificada con [`supabase-ca.crt`](deploy/render/supabase-ca.crt). |
+| Mantener despierto | [`.github/workflows/mantener-despierto.yml`](.github/workflows/mantener-despierto.yml) | Un arranque en frío tarda ~1,5 min, más de lo que espera el agente. |
+| Consola en vivo | [`workflow/estado-en-vivo.json`](workflow/estado-en-vivo.json) | Lee las últimas ejecuciones por la API de n8n y las publica **resumidas y con el contacto oculto**. |
+| Subir credenciales | [`herramientas-windows/7-subir-a-la-nube.ps1`](herramientas-windows/7-subir-a-la-nube.ps1) | Lee las claves de archivos locales y las sube por la API de n8n: nunca se teclean ni salen por pantalla. |
+
+Protecciones de la demo pública: límite de 30 solicitudes por hora, teléfono y correo ocultos en todo lo público (página y Telegram) y grupo de Telegram de solo lectura.
+
+> **English summary.** **[Try it live](https://juangadi7.github.io/solicitudes/?lang=en#vivo)**: chat with the agent and watch every n8n node, the Google Sheets row and the Telegram alert in real time. It runs 24/7 on free tiers: n8n on Render (deployed from `render.yaml`), its Postgres on Supabase, kept awake by GitHub Actions. An Agentplace agent (GPT-6 Luna) collects service requests for a fictional air-conditioning company and, after the visitor confirms, a server-side tool POSTs them to an n8n webhook with a stable `request_id`. n8n looks the ID up in Google Sheets, creates the row only if it doesn't exist, sends a Telegram notification only if one hasn't been sent, and returns a JSON status. The agent says "registered" only when n8n confirms it. Tested end to end against the live services with 9 scenarios, including breaking Sheets and Telegram on purpose and two simultaneous submissions of the same ID. Full results and limitations: [docs/test-report.md](docs/test-report.md).
 
 ## Qué hace
 
@@ -55,13 +83,17 @@ Todo con número de ejecución en [el informe](docs/test-report.md) y el registr
 - Google Sheets no es una base de datos: buscar y escribir son dos llamadas separadas.
 - Que el reintento reutilice el ID depende de que el modelo se lo devuelva a la herramienta.
 - El agente publicado recuerda al visitante anterior del mismo navegador (revisar en un uso real).
-- En la demo, n8n corre en mi PC detrás de un túnel de Cloudflare: el agente solo registra mientras está encendido. Si no, responde «no confirmada», que es el comportamiento esperado.
+- Plan gratuito de Render: si el toque de GitHub Actions se retrasa y n8n se duerme, la primera solicitud tarda ~1,5 min y el agente responde «no confirmada»; al reintentar funciona. GitHub desactiva las tareas programadas tras 60 días sin actividad en el repo.
+- Las pruebas de fallos del informe se hicieron con n8n en mi PC; la versión en la nube repite el camino normal, el reintento y el fallo de Telegram con los mismos resultados.
 
 ## Estructura
 
 ```
 workflow/solicitudes-climatizacion.json   flujo de n8n importable, sin credenciales
-scripts/build-workflow.mjs                genera el JSON del flujo (node scripts/build-workflow.mjs)
+workflow/estado-en-vivo.json              endpoint público de solo lectura para la consola en vivo
+scripts/build-*.mjs                       generan los JSON de los flujos (node scripts/build-workflow.mjs)
+render.yaml · deploy/render/              despliegue de n8n en Render con Postgres en Supabase
+.github/workflows/                        toque cada 10 min para que Render no lo duerma
 test/pruebas.mjs                          envía solicitudes ficticias: nueva | repetir | concurrencia
 herramientas-windows/                     arrancar n8n y el túnel, cargar credenciales sin teclearlas, lanzar pruebas
 docs/builder-brief.md                     instrucciones dadas al Builder de Agentplace
@@ -75,11 +107,11 @@ docs/registro-de-pruebas.md               registro de cada prueba (español)
 1. **Hoja:** crea una hoja con una pestaña `Solicitudes` y la cabecera de `docs/cabecera-hoja.csv`.
 2. **Google:** crea una cuenta de servicio con la API de Sheets activada ([guía de n8n](https://docs.n8n.io/integrations/builtin/credentials/google/service-account/)) y comparte la hoja con su email como editor.
 3. **n8n:** arráncalo con `N8N_CONCURRENCY_PRODUCTION_LIMIT=1`, importa `workflow/solicitudes-climatizacion.json` y crea tres credenciales: *Header Auth* (`X-Webhook-Secret`), *Google Service Account* y *Telegram*. En el nodo **Config** pon el ID de la hoja y el chat de Telegram. Activa el flujo.
-4. **URL pública:** n8n tiene que ser accesible por HTTPS (n8n Cloud, un VPS o, para probar, `cloudflared tunnel --url http://localhost:5678`).
+4. **URL pública:** n8n tiene que ser accesible por HTTPS. Lo más rápido: crea un proyecto en Supabase y un *Blueprint* en Render con este repo; pon `DATABASE_URL` (sin contraseña) y `DB_PASSWORD`. Para probar en local vale `cloudflared tunnel --url http://localhost:5678`.
 5. **Agentplace:** crea el agente con el texto de `docs/builder-brief.md`, elige GPT-6 Luna y en **Configure → Environment** pon `QUOTE_WEBHOOK_URL` y `QUOTE_WEBHOOK_SECRET`.
 6. **Pruebas:** `node test/pruebas.mjs nueva`, luego `repetir` y `concurrencia` (lee la URL y el secreto de `WEBHOOK_URL` y `WEBHOOK_SECRET`).
 
-Ninguna pieza requiere pagar: Agentplace Free con Luna, n8n autoalojado, Google Cloud sin facturación y Telegram.
+Ninguna pieza requiere pagar ni tarjeta: Agentplace Free con Luna, Render y Supabase gratuitos, Google Cloud sin facturación, GitHub Actions y Telegram.
 
 ---
 
