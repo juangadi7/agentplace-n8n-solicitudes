@@ -1,5 +1,5 @@
 #!/bin/sh
-# Convierte DATABASE_URL (la cadena que da Neon) en las variables que espera n8n
+# Convierte DATABASE_URL (la cadena de conexión de Postgres) en las variables que espera n8n
 # y usa la dirección pública que Render asigna al servicio.
 set -e
 if [ -n "$DATABASE_URL" ]; then
