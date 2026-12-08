@@ -24,6 +24,10 @@ if [ -n "$DATABASE_URL" ]; then
     console.log(Object.entries(v).map(([k, x]) => "export " + k + "=" + q(x)).join("\n"));
   ')"
 fi
+# Supabase firma sus conexiones con su propia autoridad: se le da a n8n para que la verifique
+case "$DB_POSTGRESDB_HOST" in
+  *.supabase.com|*.supabase.co) export DB_POSTGRESDB_SSL_CA="$(cat /supabase-ca.crt)" ;;
+esac
 if [ -n "$RENDER_EXTERNAL_HOSTNAME" ]; then
   export N8N_HOST="$RENDER_EXTERNAL_HOSTNAME"
   export WEBHOOK_URL="https://$RENDER_EXTERNAL_HOSTNAME/"
