@@ -24,13 +24,18 @@ function Api([string]$metodo, [string]$ruta, $cuerpo) {
   if ($null -ne $cuerpo) {
     $p.ContentType = 'application/json; charset=utf-8'
     $p.Body = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $cuerpo -Depth 60 -Compress))
+  } elseif ($metodo -ne 'GET') {
+    # POST sin datos (activar/desactivar): n8n exige que sea JSON
+    $p.ContentType = 'application/json; charset=utf-8'
+    $p.Body = [Text.Encoding]::UTF8.GetBytes('{}')
   }
   try { return Invoke-RestMethod @p }
-  catch {
-    $det = ''
-    if ($_.ErrorDetails) { $det = $_.ErrorDetails.Message }
-    throw (Limpia ("$metodo $ruta -> " + $_.Exception.Message + ' ' + $det))
-  }
+  catch { throw (Limpia ("$metodo $ruta -> " + $_.Exception.Message + ' ' + (CuerpoError $_))) }
+}
+function CuerpoError($e) {
+  # PowerShell 5 no enseña el cuerpo de la respuesta de error: se lee a mano
+  if ($e.ErrorDetails -and $e.ErrorDetails.Message) { return $e.ErrorDetails.Message }
+  try { $r = New-Object IO.StreamReader($e.Exception.Response.GetResponseStream()); return $r.ReadToEnd() } catch { return '' }
 }
 function Guarda($k, $v) { $script:estado | Add-Member -NotePropertyName $k -NotePropertyValue $v -Force; ($script:estado | ConvertTo-Json) | Set-Content $script:estadoFich }
 
@@ -56,7 +61,13 @@ $creds = @(
 )
 foreach ($c in $creds) {
   if ($estado.PSObject.Properties[$c.k]) { Nota "Credencial ya creada: $($c.name)"; continue }
-  $r = Api 'POST' '/credentials' @{ name = $c.name; type = $c.type; data = $c.data }
+  # Se ajustan los campos a lo que pide esta versión de n8n (GET /credentials/schema/<tipo>)
+  $esq = Api 'GET' "/credentials/schema/$($c.type)" $null
+  $props = @(); if ($esq.properties) { $props = $esq.properties.PSObject.Properties.Name }
+  Nota ("Esquema $($c.type): " + ($props -join ', ') + ' | obligatorios: ' + (@($esq.required) -join ', '))
+  $data = @{}
+  foreach ($k in $c.data.Keys) { if ($props.Count -eq 0 -or $props -contains $k) { $data[$k] = $c.data[$k] } }
+  $r = Api 'POST' '/credentials' @{ name = $c.name; type = $c.type; data = $data }
   Guarda $c.k $r.id
   Nota "Credencial creada: $($c.name) ($($r.id))"
 }
@@ -92,8 +103,7 @@ foreach ($w in @(@{ k = 'wf_solicitudes'; f = 'solicitudes-climatizacion.json' }
       Nota "Workflow creado: $nombreWf ($id)"
     }
   } catch {
-    $det = ''; if ($_.ErrorDetails) { $det = $_.ErrorDetails.Message }
-    throw (Limpia ("Subiendo $($w.f) -> " + $_.Exception.Message + ' ' + $det))
+    throw (Limpia ("Subiendo $($w.f) -> " + $_.Exception.Message + ' ' + (CuerpoError $_)))
   }
   Api 'POST' "/workflows/$id/activate" $null | Out-Null
   Nota "  activo"

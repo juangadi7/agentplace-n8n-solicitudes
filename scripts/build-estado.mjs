@@ -56,7 +56,11 @@ for (const ex of lista) {
   const d = j('Decidir') || {}
   const steps = Object.entries(rd).map(([node, runs]) => {
     const r = runs[0] || {}
-    const err = r.error?.message || (r.data?.main?.flat()?.[0]?.json?.error?.message) || (typeof r.data?.main?.flat()?.[0]?.json?.error === 'string' ? r.data.main.flat()[0].json.error : '')
+    // Solo cuenta como fallo el nodo que falló de verdad: los nodos de la rama de fallos
+    // llevan el error del paso anterior en sus datos, pero ellos funcionaron bien.
+    const servicio = /Sheets|fila|Telegram/.test(node) && !node.startsWith('Fallo')
+    const dj = r.data?.main?.flat()?.[0]?.json
+    const err = r.error?.message || (servicio && dj?.error ? (dj.error.message || String(dj.error)) : '')
     return { node, at: Math.max(0, (r.startTime || t0) - t0), ms: r.executionTime ?? 0, ok: r.executionStatus !== 'error' && !err, error: err ? corta(err, 140) : undefined }
   }).sort((a, b) => a.at - b.at)
   const respNode = Object.keys(rd).find((n) => n.startsWith('Responder:'))
@@ -66,7 +70,10 @@ for (const ex of lista) {
     if (resp.status === 'registered') { resp.duplicate = resp.duplicate ?? !!d.existe; resp.notified = resp.notified ?? true }
     if (resp.http !== 200 && resp.http !== 400) resp.retry_with_same_id = true
   }
-  const filaRaw = j('Marcar aviso enviado') || j('Marcar aviso fallido') || j('Crear fila') || (d.existe ? (first('Buscar en Sheets')?.data?.main?.[0]?.[0]?.json) : null)
+  // La fila completa sale de «Crear fila» (o de la búsqueda si ya existía); la actualización del aviso solo trae esas columnas
+  const base = j('Crear fila') || (d.existe ? first('Buscar en Sheets')?.data?.main?.[0]?.[0]?.json : null)
+  const marca = j('Marcar aviso enviado') || j('Marcar aviso fallido')
+  const filaRaw = base ? { ...base, ...(marca && !marca.error ? Object.fromEntries(Object.entries(marca).filter(([, x]) => x !== '' && x != null)) : {}) } : null
   const fila = filaRaw && !filaRaw.error ? {
     request_id: filaRaw.request_id, recibida: filaRaw.recibida, nombre: corta(filaRaw.nombre, 60), contacto: ocultar(filaRaw.contacto),
     localidad: corta(filaRaw.localidad, 60), servicio: filaRaw.servicio, descripcion: corta(filaRaw.descripcion, 160),
