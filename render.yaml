@@ -1,5 +1,5 @@
 # Despliegue de n8n en Render, plan gratuito (sin tarjeta).
-# DATABASE_URL se pega a mano al crear el servicio; la clave de cifrado la genera Render.
+# DATABASE_URL (sin contraseña) y DB_PASSWORD se ponen a mano; la clave de cifrado la genera Render.
 services:
   - type: web
     name: brisa-n8n
@@ -12,6 +12,8 @@ services:
     autoDeploy: false
     envVars:
       - key: DATABASE_URL
+        sync: false
+      - key: DB_PASSWORD
         sync: false
       - key: N8N_ENCRYPTION_KEY
         generateValue: true

@@ -17,7 +17,8 @@ if [ -n "$DATABASE_URL" ]; then
       DB_POSTGRESDB_PORT: u.port || "5432",
       DB_POSTGRESDB_DATABASE: u.pathname.slice(1),
       DB_POSTGRESDB_USER: decodeURIComponent(u.username),
-      DB_POSTGRESDB_PASSWORD: decodeURIComponent(u.password),
+      // La contraseña puede ir aparte en DB_PASSWORD (así la dirección no es secreta)
+      DB_POSTGRESDB_PASSWORD: process.env.DB_PASSWORD || decodeURIComponent(u.password),
       DB_POSTGRESDB_SSL_ENABLED: "true",
     };
     console.log(Object.entries(v).map(([k, x]) => "export " + k + "=" + q(x)).join("\n"));
