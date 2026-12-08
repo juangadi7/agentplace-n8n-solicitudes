@@ -1,4 +1,4 @@
-# n8n en Render (plan gratuito) con la base de datos en Neon.
+# n8n en Render (plan gratuito) con la base de datos en Supabase (Postgres).
 FROM n8nio/n8n:2.45.7
 USER root
 COPY arrancar.sh /arrancar.sh
