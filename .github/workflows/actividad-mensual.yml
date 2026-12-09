@@ -1,0 +1,23 @@
+# GitHub desactiva las tareas programadas de un repositorio sin actividad durante 60 días,
+# y con ellas se apagaría la tarea que mantiene n8n despierto. Este commit mensual lo evita.
+name: Actividad mensual
+on:
+  schedule:
+    - cron: '17 6 1 * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  latido:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Registrar latido
+        run: |
+          date -u +"%Y-%m-%d" > .github/ultimo-latido.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/ultimo-latido.txt
+          git commit -m "Latido mensual: mantiene activas las tareas programadas" || exit 0
+          git push

@@ -8,7 +8,7 @@ Habla con el agente como si fueras un cliente y mira, al momento, cada nodo de n
 
 📄 **Informe de pruebas (en inglés):** [docs/test-report.pdf](docs/test-report.pdf)
 
-![Demo en vivo: el chat del agente junto a la consola de n8n](docs/img/vivo.jpg)
+![Demo en vivo: el chat del agente junto a la consola de n8n](docs/img/demo-en-vivo.gif)
 
 ## Arquitectura en la nube
 
